@@ -1,0 +1,436 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ANISH's GAMe | Gold Racing</title>
+<style>
+:root {
+  --gold: #e8b94f;
+  --black: #080808;
+  --panel: #171717;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--black);
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+header {
+  padding: 20px 12px;
+  border-bottom: 1px solid #70521c;
+  background: #101010;
+}
+h1 {
+  color: var(--gold);
+  letter-spacing: 3px;
+  margin: 5px;
+  font-size: clamp(23px, 5vw, 36px);
+}
+header p { color: #aaa; margin: 8px; }
+main { max-width: 960px; margin: auto; padding: 15px; }
+.stats {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.stat {
+  background: var(--panel);
+  border: 1px solid #70521c;
+  border-radius: 10px;
+  padding: 12px 22px;
+  min-width: 125px;
+}
+.stat span {
+  display: block;
+  color: var(--gold);
+  font-size: 23px;
+  font-weight: bold;
+  margin-top: 5px;
+}
+.game-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+  margin: auto;
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #222;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: rgba(0,0,0,.82);
+  padding: 20px;
+}
+.overlay h2 { color: var(--gold); font-size: 32px; }
+.overlay p { color: #ddd; }
+.hidden { display: none; }
+button {
+  background: var(--gold);
+  color: #111;
+  border: none;
+  padding: 13px 24px;
+  border-radius: 8px;
+  font-weight: bold;
+  font-size: 16px;
+  cursor: pointer;
+}
+button:hover { background: #ffd879; }
+#restart { margin: 14px; }
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 15px auto;
+}
+.control {
+  width: 72px;
+  height: 60px;
+  font-size: 25px;
+  user-select: none;
+  touch-action: none;
+  background: #242016;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+}
+.control:active { background: var(--gold); color: black; }
+.help { color: #aaa; line-height: 1.7; font-size: 14px; }
+footer {
+  padding: 20px;
+  color: #777;
+  border-top: 1px solid #302615;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ANISH's GAMe</h1>
+  <p>THE ULTIMATE GOLD RACING EXPERIENCE</p>
+</header>
+
+<main>
+  <div class="stats">
+    <div class="stat">SCORE <span id="score">0</span></div>
+    <div class="stat">HIGH SCORE <span id="best">0</span></div>
+    <div class="stat">SPEED <span id="speed">1</span></div>
+  </div>
+
+  <div class="game-wrap">
+    <canvas id="game" width="900" height="600"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="message">READY TO RACE?</h2>
+      <p id="description">Avoid traffic. Beat your high score!</p>
+      <button id="start">START RACE</button>
+    </div>
+  </div>
+
+  <button id="restart">↻ RESTART GAME</button>
+
+  <h3 style="color:#e8b94f">MOBILE CONTROLS</h3>
+  <div class="controls">
+    <button class="control" data-key="left">◀</button>
+    <button class="control" data-key="up">▲</button>
+    <button class="control" data-key="down">▼</button>
+    <button class="control" data-key="right">▶</button>
+  </div>
+
+  <p class="help">
+    COMPUTER: Arrow keys or WASD<br>
+    PHONE: Use the buttons above<br>
+    Avoid the other cars and survive as long as possible!
+  </p>
+</main>
+
+<footer>
+  © 2026 ANISH's GAMe | PLAY. RACE. WIN.
+</footer>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const W = 900, H = 600;
+const road = { left: 170, right: 730 };
+
+const scoreEl = document.getElementById("score");
+const bestEl = document.getElementById("best");
+const speedEl = document.getElementById("speed");
+const overlay = document.getElementById("overlay");
+const message = document.getElementById("message");
+const description = document.getElementById("description");
+
+let keys = {};
+let player, obstacles, score, speed;
+let running = false;
+let lastTime = 0;
+let spawnTimer = 0;
+let roadOffset = 0;
+let animationId = 0;
+
+let best = 0;
+try {
+  best = Number(localStorage.getItem("anishGoldBest")) || 0;
+} catch(e) {}
+bestEl.textContent = best;
+
+function reset() {
+  player = { x: 426, y: 475, w: 48, h: 82 };
+  obstacles = [];
+  score = 0;
+  speed = 5;
+  spawnTimer = 0;
+  roadOffset = 0;
+  scoreEl.textContent = "0";
+  speedEl.textContent = "1";
+}
+
+function roundedRect(x,y,w,h,r,color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+
+function drawCar(x,y,w,h,color,isPlayer=false) {
+  // Car shadow
+  roundedRect(x+4,y+5,w,h,10,"#080808");
+
+  // Main body
+  roundedRect(x,y,w,h,11,color);
+
+  // Windows
+  roundedRect(x+8,y+17,w-16,20,
+              5,isPlayer ? "#c8c8c8" : "#333");
+
+  roundedRect(x+8,y+48,w-16,17,
+              4,isPlayer ? "#b5b5b5" : "#333");
+
+  // Lights
+  roundedRect(x+5,y+3,10,7,3,"#fff1a8");
+  roundedRect(x+w-15,y+3,10,7,3,"#fff1a8");
+  roundedRect(x+5,y+h-8,10,5,2,"#ed2424");
+  roundedRect(x+w-15,y+h-8,10,5,2,"#ed2424");
+
+  // Gold stripe on player's car
+  if(isPlayer) {
+    ctx.fillStyle = "#e8b94f";
+    ctx.fillRect(x+w/2-3,y+38,6,34);
+  }
+
+  // Wheels
+  roundedRect(x-5,y+14,7,20,2,"#080808");
+  roundedRect(x+w-2,y+14,7,20,2,"#080808");
+  roundedRect(x-5,y+h-34,7,20,2,"#080808");
+  roundedRect(x+w-2,y+h-34,7,20,2,"#080808");
+}
+
+function drawRoad() {
+  ctx.fillStyle = "#16401e";
+  ctx.fillRect(0,0,W,H);
+
+  ctx.fillStyle = "#282828";
+  ctx.fillRect(road.left,0,road.right-road.left,H);
+
+  // Gold road edges
+  ctx.fillStyle = "#e8b94f";
+  ctx.fillRect(road.left,0,5,H);
+  ctx.fillRect(road.right-5,0,5,H);
+
+  // Lane markings
+  ctx.fillStyle = "#eeeecc";
+  for(let y=-70;y<H;y+=120) {
+    let yy = y + roadOffset;
+    ctx.fillRect(350,yy,7,65);
+    ctx.fillRect(550,yy,7,65);
+  }
+
+  // Grass details
+  ctx.fillStyle = "#28552b";
+  for(let y=20;y<H;y+=75) {
+    ctx.fillRect(65,y,15,4);
+    ctx.fillRect(790,y+25,15,4);
+  }
+}
+
+function draw() {
+  drawRoad();
+
+  obstacles.forEach(o => {
+    drawCar(o.x,o.y,o.w,o.h,o.color);
+  });
+
+  drawCar(player.x,player.y,player.w,player.h,
+          "#d9a52f",true);
+}
+
+function spawnObstacle() {
+  const lanes = [270,426,626];
+  const lane = lanes[Math.floor(Math.random()*lanes.length)];
+  const colors = ["#c0392b","#2980b9","#aaaaaa","#8739a6"];
+
+  obstacles.push({
+    x: lane,
+    y: -100,
+    w: 48,
+    h: 82,
+    color: colors[Math.floor(Math.random()*colors.length)]
+  });
+}
+
+function collision(a,b) {
+  return a.x+7 < b.x+b.w-7 &&
+         a.x+a.w-7 > b.x+7 &&
+         a.y+8 < b.y+b.h-8 &&
+         a.y+a.h-8 > b.y+8;
+}
+
+function gameOver() {
+  running = false;
+  message.textContent = "RACE OVER!";
+  description.textContent =
+    "Your score: " + Math.floor(score) +
+    " | High score: " + best;
+  document.getElementById("start").textContent = "RACE AGAIN";
+  overlay.classList.remove("hidden");
+}
+
+function update(dt) {
+  const step = dt / 16.67;
+
+  speed = 5 + Math.min(score/350, 8);
+  roadOffset = (roadOffset + speed*step) % 120;
+
+  let move = 6 * step;
+  if(keys.left) player.x -= move;
+  if(keys.right) player.x += move;
+  if(keys.up) player.y -= move;
+  if(keys.down) player.y += move;
+
+  player.x = Math.max(road.left+10,
+              Math.min(road.right-player.w-10,player.x));
+  player.y = Math.max(10,
+              Math.min(H-player.h-10,player.y));
+
+  spawnTimer += dt;
+  const spawnDelay = Math.max(420,1050-score*1.2);
+
+  if(spawnTimer > spawnDelay) {
+    spawnObstacle();
+    spawnTimer = 0;
+  }
+
+  obstacles.forEach(o => {
+    o.y += speed*step;
+
+    if(collision(player,o)) {
+      gameOver();
+    }
+  });
+
+  obstacles = obstacles.filter(o => o.y < H+100);
+
+  score += step * speed * 0.12;
+  const shown = Math.floor(score);
+
+  scoreEl.textContent = shown;
+  speedEl.textContent = Math.floor(speed/5*10)/10;
+
+  if(shown > best) {
+    best = shown;
+    bestEl.textContent = best;
+    try {
+      localStorage.setItem("anishGoldBest",best);
+    } catch(e) {}
+  }
+}
+
+function loop(time) {
+  if(!running) return;
+
+  const dt = Math.min(time-lastTime,40);
+  lastTime = time;
+
+  update(dt);
+  draw();
+
+  if(running) animationId = requestAnimationFrame(loop);
+}
+
+function startGame() {
+  cancelAnimationFrame(animationId);
+  reset();
+  overlay.classList.add("hidden");
+  running = true;
+  lastTime = performance.now();
+  animationId = requestAnimationFrame(loop);
+}
+
+document.getElementById("start").addEventListener("click",startGame);
+document.getElementById("restart").addEventListener("click",startGame);
+
+const keyMap = {
+  ArrowLeft:"left", a:"left", A:"left",
+  ArrowRight:"right", d:"right", D:"right",
+  ArrowUp:"up", w:"up", W:"up",
+  ArrowDown:"down", s:"down", S:"down"
+};
+
+window.addEventListener("keydown",e => {
+  const k = keyMap[e.key];
+  if(k) {
+    keys[k] = true;
+    e.preventDefault();
+  }
+});
+
+window.addEventListener("keyup",e => {
+  const k = keyMap[e.key];
+  if(k) {
+    keys[k] = false;
+    e.preventDefault();
+  }
+});
+
+document.querySelectorAll(".control").forEach(btn => {
+  const k = btn.dataset.key;
+
+  btn.addEventListener("pointerdown",e => {
+    e.preventDefault();
+    keys[k] = true;
+    btn.setPointerCapture(e.pointerId);
+  });
+
+  function release() { keys[k] = false; }
+
+  btn.addEventListener("pointerup",release);
+  btn.addEventListener("pointercancel",release);
+  btn.addEventListener("lostpointercapture",release);
+});
+
+window.addEventListener("blur",() => {
+  keys = {};
+});
+
+reset();
+draw();
+</script>
+</body>
+</html>
